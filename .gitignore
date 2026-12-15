@@ -32,6 +32,9 @@ yarn-error.log*
 # env files
 .env*
 
+# local runtime data
+/.data/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

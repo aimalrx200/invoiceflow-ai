@@ -26,10 +26,10 @@ import {
 import {
   ACCEPTED_FILE_TYPES,
   MAX_FILE_SIZE_BYTES,
-  buildMockExtractedInvoice,
   formatCurrency,
   formatFileSize,
 } from "@/data/mockInvoices";
+import type { ApiErrorResponse, InvoiceDetailResponse } from "@/types/api";
 import type { ExtractedInvoice, UploadStatus } from "@/types/invoice";
 
 type PreviewTab = "structured" | "json";
@@ -52,18 +52,27 @@ export function InvoiceUploadZone() {
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timersRef = useRef<number[]>([]);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const clearTimers = useCallback(() => {
     timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
     timersRef.current = [];
   }, []);
 
-  // Clear active extraction timers only when the component unmounts
+  const abortInFlightRequest = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  }, []);
+
+  // Clear active extraction timers and abort in-flight requests on unmount
   useEffect(() => {
     return () => {
       clearTimers();
+      abortInFlightRequest();
     };
-  }, [clearTimers]);
+  }, [clearTimers, abortInFlightRequest]);
 
   // Revoke any created object URL when the active file changes or on unmount
   useEffect(() => {
@@ -77,6 +86,7 @@ export function InvoiceUploadZone() {
 
   const resetUpload = useCallback(() => {
     clearTimers();
+    abortInFlightRequest();
     setStatus("idle");
     setProgress(0);
     setErrorMessage(null);
@@ -86,11 +96,16 @@ export function InvoiceUploadZone() {
     if (inputRef.current) {
       inputRef.current.value = "";
     }
-  }, [clearTimers]);
+  }, [clearTimers, abortInFlightRequest]);
 
-  const runMockExtraction = useCallback(
-    (meta: FilePreviewMeta) => {
+  const extractInvoice = useCallback(
+    async (meta: FilePreviewMeta, file?: File) => {
       clearTimers();
+      abortInFlightRequest();
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       setErrorMessage(null);
       setExtracted(null);
       setFileMeta(meta);
@@ -100,27 +115,83 @@ export function InvoiceUploadZone() {
       const t1 = window.setTimeout(() => {
         setProgress(55);
         setStatus("extracting");
-      }, 450);
+      }, 350);
 
       const t2 = window.setTimeout(() => {
         setProgress(86);
-      }, 950);
+      }, 800);
 
-      const t3 = window.setTimeout(() => {
+      timersRef.current.push(t1, t2);
+
+      try {
+        let response: Response;
+        if (file) {
+          const formData = new FormData();
+          formData.append("file", file);
+          response = await fetch("/api/invoices", {
+            method: "POST",
+            body: formData,
+            signal: controller.signal,
+          });
+        } else {
+          response = await fetch("/api/invoices", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              fileName: meta.name,
+              fileSize: meta.size,
+              fileType: meta.type,
+            }),
+            signal: controller.signal,
+          });
+        }
+
+        clearTimers();
+
+        const payload = (await response.json().catch(() => null)) as
+          | InvoiceDetailResponse
+          | ApiErrorResponse
+          | null;
+
+        if (!response.ok || !payload || !payload.ok) {
+          const apiError =
+            payload && !payload.ok ? payload.error : undefined;
+          const detailMessages = apiError?.details
+            ? Object.values(apiError.details).flat()
+            : [];
+          const message =
+            detailMessages[0] ??
+            apiError?.message ??
+            `Upload failed with status ${response.status}.`;
+
+          setProgress(0);
+          setStatus("error");
+          setErrorMessage(message);
+          return;
+        }
+
         setProgress(100);
-        setExtracted(
-          buildMockExtractedInvoice({
-            name: meta.name,
-            size: meta.size,
-            type: meta.type,
-          })
-        );
+        setExtracted(payload.invoice);
         setStatus("completed");
-      }, 1450);
-
-      timersRef.current.push(t1, t2, t3);
+      } catch (err) {
+        clearTimers();
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        setProgress(0);
+        setStatus("error");
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "An unexpected error occurred while processing the invoice."
+        );
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+      }
     },
-    [clearTimers]
+    [clearTimers, abortInFlightRequest]
   );
 
   const validateAndProcessFile = useCallback(
@@ -149,14 +220,17 @@ export function InvoiceUploadZone() {
       const isImage = file.type.startsWith("image/");
       const objectUrl = isImage ? URL.createObjectURL(file) : null;
 
-      runMockExtraction({
-        name: file.name,
-        size: file.size,
-        type: file.type || "application/pdf",
-        objectUrl,
-      });
+      void extractInvoice(
+        {
+          name: file.name,
+          size: file.size,
+          type: file.type || "application/pdf",
+          objectUrl,
+        },
+        file
+      );
     },
-    [runMockExtraction]
+    [extractInvoice]
   );
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
@@ -199,7 +273,7 @@ export function InvoiceUploadZone() {
   };
 
   const handleLoadSample = () => {
-    runMockExtraction({
+    void extractInvoice({
       name: "acme_cloud_invoice_dec2026.pdf",
       size: 248_640,
       type: "application/pdf",
