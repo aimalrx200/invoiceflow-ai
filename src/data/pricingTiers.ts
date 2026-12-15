@@ -1,0 +1,57 @@
+import type { PricingTier } from "@/types/invoice";
+
+export const PRICING_TIERS: PricingTier[] = [
+  {
+    id: "starter",
+    name: "Starter",
+    tagline: "For freelancers and solo bookkeepers automating weekly bills.",
+    monthlyPrice: 29,
+    annualPrice: 24,
+    limits: "Up to 250 invoices / month",
+    ctaLabel: "Start Free Trial",
+    features: [
+      "99%+ AI header & line-item extraction",
+      "PDF, PNG, JPG, and WEBP support",
+      "One-click CSV & JSON exports",
+      "Email-to-inbox forwarding",
+      "30-day searchable document archive",
+    ],
+  },
+  {
+    id: "pro",
+    name: "Pro",
+    tagline: "For growing finance teams eliminating manual AP data entry.",
+    monthlyPrice: 99,
+    annualPrice: 79,
+    badge: "Most Popular",
+    highlighted: true,
+    limits: "Up to 2,500 invoices / month",
+    ctaLabel: "Get Started with Pro",
+    features: [
+      "Everything in Starter",
+      "QuickBooks, Xero & NetSuite native sync",
+      "Automated duplicate & tax validation",
+      "Multi-currency & multi-page table parsing",
+      "REST API & webhook automations",
+      "5 team seats with approval routing",
+    ],
+  },
+  {
+    id: "enterprise",
+    name: "Enterprise",
+    tagline: "Custom volume, security, and dedicated pipelines at scale.",
+    monthlyPrice: null,
+    annualPrice: null,
+    customPriceLabel: "Custom",
+    limits: "Unlimited invoices & custom SLAs",
+    ctaLabel: "Contact Sales",
+    features: [
+      "Everything in Pro",
+      "Custom-trained vendor & ERP schemas",
+      "SOC 2 Type II, HIPAA & SSO / SAML",
+      "99.99% uptime SLA & dedicated VPC",
+      "Unlimited workspaces & audit logs",
+      "Dedicated solutions engineer",
+    ],
+  },
+];
